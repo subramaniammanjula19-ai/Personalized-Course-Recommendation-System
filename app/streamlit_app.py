@@ -785,7 +785,10 @@ def main():
         catalog = load_catalog()
         interactions = load_interactions()
 
-    
+    st.write(
+        "Difficulty:",
+        catalog["difficulty"].dropna().unique()
+    )
     if catalog.empty:
         st.error("Failed to load catalog. Please check data files.")
         return
@@ -862,7 +865,7 @@ def main():
     # Main panel
     if model_type == "Hybrid" and has_hybrid:
         # Hybrid mode: tabs for warm/cold
-        tab1, = st.tabs(["👤 Warm Start"])
+        tab1, tab2 = st.tabs(["👤 Warm User", "🆕 Cold Start"])
         
         with tab1:
             st.subheader("Recommendations for Existing User")
@@ -899,7 +902,243 @@ def main():
                             except Exception as e:
                                 st.error(f"Error generating recommendations: {e}")
         
+        with tab2:
+            st.subheader("Recommendations for New User")
+            
+            # Query input
+            query_text = st.text_area(
+                "What do you want to learn?",
+                placeholder="e.g., machine learning, web development, data science...",
+                height=100
+            )
+            st.subheader("🎯 Career Planner")
+
+            user_type = st.selectbox(
+                "Profile",
+                ["Student", "Faculty", "IT Professional"]
+            )
+
+            career_goal = st.selectbox(
+            "Career Goal",
+                [
+                    "Artificial Intelligence",
+                    "Data Science",
+                    "Cybersecurity",
+                    "Cloud Computing",
+                    "Full Stack Development"
+                ]
+            )
+
+            budget = st.selectbox(
+                "Budget",
+                ["Low", "Medium", "High"]
+            )
+            
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                # Subject filter
+                subjects = catalog['subject'].unique()
+                subjects = [s for s in subjects if s and s != 'N/A']
+                selected_subjects = st.multiselect(
+                    "Subject ",
+                    sorted(subjects),
+                    help="Filter by subject area"
+                )
+            
+            with col2:
+                # Difficulty filter
+                difficulties = catalog['difficulty'].unique()
+                difficulties = [d for d in difficulties if d and d != 'N/A']
+                selected_difficulties = st.multiselect(
+                    "Difficulty",
+                    sorted(difficulties),
+                    help="Filter by difficulty level"
+                )
+            
+            # Debug info
+            with st.expander("🔍 Debug: Available Filters"):
+                st.write(f"**Total courses in catalog:** {len(catalog)}")
+                st.write(f"**Unique subjects:** {len(subjects)}")
+                st.caption("Sample subjects: " + ", ".join(sorted(subjects)[:10]))
+                st.write(f"**Unique difficulties:** {len(difficulties)}")
+                st.caption("Available: " + ", ".join(sorted(difficulties)))
+            
+            if st.button("🔍 Get Recommendations", key="cold"):
+                # Track input changes
+                current_query = ("cold", query_text, tuple(selected_subjects), tuple(selected_difficulties), top_k, model_type)
+                if st.session_state.last_query != current_query:
+                    st.session_state.last_query = current_query
+                    st.session_state.last_results = None
+                
+                if not query_text and not selected_subjects and not selected_difficulties:
+                    st.warning("Please provide at least one input (text, subject, or difficulty).")
+                else:
+                    with st.spinner("Generating recommendations..."):
+                        try:
+                            # Show what's being searched
+                            st.info(f"🔍 Searching for: '{query_text}' | Subjects: {selected_subjects or 'Any'} | Difficulty: {selected_difficulties or 'Any'}")
+                            
+                            results = recommend_hybrid_cold(
+                                query_text, selected_subjects, selected_difficulties,
+                                top_k, artifacts, catalog
+                            )
+                            st.session_state.last_results = results
+                            render_results(results, "Hybrid-Cold")
+                            st.success("CAREER PLANNER TEST")
+                            st.divider()
+                            st.subheader("🚀 Suggested Learning Path")
+
+                            goal_subject = GOAL_MAP.get(career_goal, career_goal)
+
+                            beginner, intermediate, advanced = generate_learning_path(
+                                catalog,
+                                goal_subject
+                            )
+
+                            c1, c2, c3 = st.columns(3)
+
+                            with c1:
+                                st.success("Beginner")
+                                if not beginner.empty:
+                                    for _, row in beginner.iterrows():
+                                        st.write("📘", row["title"])
+                                else:
+                                    st.write("No beginner course found")
+
+                            with c2:
+                                st.warning("Intermediate")
+                                if not intermediate.empty:
+                                    for _, row in intermediate.iterrows():
+                                        st.write("📙", row["title"])
+                                else:
+                                    st.write("No intermediate course found")
+
+                            with c3:
+                                st.error("Advanced")
+                                if not advanced.empty:
+                                    for _, row in advanced.iterrows():
+                                        st.write("📕", row["title"])
+                                else:
+                                    st.write("No advanced course found")
+
+                                st.subheader("💼 Possible Job Roles")
+
+                                jobs = JOB_MAP.get(career_goal, [])
+
+                                for job in jobs:
+                                    st.write(f"• {job}")
+
+                                st.subheader("💰 Estimated Learning Cost")
+
+                                fee_df = pd.DataFrame({
+                                    "Level": ["Beginner", "Intermediate", "Advanced"],
+                                    "Estimated Fee (₹)": [5000, 12000, 25000]
+                                })
+                                st.subheader("📈 Market Demand Prediction")
+
+                                demand_scores = DEMAND_MAP.get(
+                                    career_goal,
+                                    {}
+                                )
+
+                                for role, score in demand_scores.items():
+
+                                    st.progress(score / 100)
+
+                                    st.write(
+                                        f"**{role}** — Demand Score: {score}%"
+                                    )
+                                st.dataframe(fee_df, use_container_width=True)
+
+                                st.subheader("🤖 AI Career Guidance")
+
+                                st.info(
+                                    f"""
+                                Profile: {user_type}
+
+                                Selected Goal: {career_goal}
+
+                                Recommended Path:
+                                Beginner → Intermediate → Advanced
+
+                                Potential Careers:
+                                {', '.join(jobs)}
+
+                                Budget Preference: {budget}
+                                """
+                                )
+                        except Exception as e:
+                            st.error(f"Error generating recommendations: {e}")
+                            import traceback
+                            st.code(traceback.format_exc())
+    
+    elif model_type == "Content":
+        # Content mode: single form
+        st.subheader("Content-Based Recommendations")
         
+        # Query input
+        query_text = st.text_area(
+            "What do you want to learn?",
+            placeholder="e.g., machine learning, web development, data science...",
+            height=100
+        )
+        
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            # Subject filter
+            subjects = catalog['subject'].unique()
+            subjects = [s for s in subjects if s and s != 'N/A']
+            selected_subjects = st.multiselect(
+                "Subject (optional)",
+                sorted(subjects),
+                help="Filter by subject area"
+            )
+        
+        with col2:
+            # Difficulty filter
+            difficulties = catalog['difficulty'].unique()
+            difficulties = [d for d in difficulties if d and d != 'N/A']
+            selected_difficulties = st.multiselect(
+                "Difficulty (optional)",
+                sorted(difficulties),
+                help="Filter by difficulty level"
+            )
+        
+        # Debug info
+        with st.expander("🔍 Debug: Available Filters"):
+            st.write(f"**Total courses in catalog:** {len(catalog)}")
+            st.write(f"**Unique subjects:** {len(subjects)}")
+            st.caption("Sample subjects: " + ", ".join(sorted(subjects)[:10]))
+            st.write(f"**Unique difficulties:** {len(difficulties)}")
+            st.caption("Available: " + ", ".join(sorted(difficulties)))
+        
+        if st.button("🔍 Get Recommendations", key="content_recommend"):
+            # Track input changes
+            current_query = ("content", query_text, tuple(selected_subjects), tuple(selected_difficulties), top_k, model_type)
+            if st.session_state.last_query != current_query:
+                st.session_state.last_query = current_query
+                st.session_state.last_results = None
+            
+            if not query_text and not selected_subjects and not selected_difficulties:
+                st.warning("Please provide at least one input (text, subject, or difficulty).")
+            else:
+                with st.spinner("Generating recommendations..."):
+                    try:
+                        # Show what's being searched
+                        st.info(f"🔍 Searching for: '{query_text}' | Subjects: {selected_subjects or 'Any'} | Difficulty: {selected_difficulties or 'Any'}")
+                        
+                        results = recommend_content(
+                            query_text, selected_subjects, selected_difficulties,
+                            top_k, artifacts, catalog
+                        )
+                        st.session_state.last_results = results
+                        render_results(results, "Content")
+                    except Exception as e:
+                        st.error(f"Error generating recommendations: {e}")
+                        import traceback
+                        st.code(traceback.format_exc())
     
     # Footer
     st.divider()
