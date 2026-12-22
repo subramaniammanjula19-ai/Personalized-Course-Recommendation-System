@@ -779,27 +779,11 @@ def main():
 
     
     # Load data
+        # Load data
     with st.spinner("Loading models and data..."):
         artifacts = load_artifacts()
         catalog = load_catalog()
-        st.write("Columns:", catalog.columns.tolist())
-
-        st.write(
-            "Subjects:",
-            catalog["subject"].dropna().unique()[:100]
-        )
-
-        st.write(
-            "Difficulty:",
-            catalog["difficulty"].dropna().unique()
-        )
         interactions = load_interactions()
-    st.write("Columns:", catalog.columns.tolist())
-
-    st.write(
-        "Subjects:",
-        catalog["subject"].dropna().unique()[:100]
-    )
 
     st.write(
         "Difficulty:",
